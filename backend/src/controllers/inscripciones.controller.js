@@ -1,6 +1,6 @@
 import { supabase } from '../config/supabase.js';
 
-//Inscribir un usuario a un evento
+//Inscribir un usuario a un evento (con validación de duplicados y cupo)
 export const crearInscripcion = async (req, res) => {
   try {
     const { usuario_id, evento_id } = req.body;
@@ -11,6 +11,7 @@ export const crearInscripcion = async (req, res) => {
       });
     }
 
+    //Verificar que el usuario exista
     const { data: usuario, error: errorUsuario } = await supabase
       .from('usuarios')
       .select('id, nombre, correo, rol')
@@ -21,6 +22,7 @@ export const crearInscripcion = async (req, res) => {
       return res.status(404).json({ error: 'El usuario especificado no existe' });
     }
 
+    //Verificar que el evento exista y obtener su cupo
     const { data: evento, error: errorEvento } = await supabase
       .from('eventos')
       .select('id, titulo, cupo')
@@ -31,6 +33,49 @@ export const crearInscripcion = async (req, res) => {
       return res.status(404).json({ error: 'El evento especificado no existe' });
     }
 
+    //Evitar inscripciones duplicadas del mismo usuario
+    const { data: inscripcionExistente, error: errorDuplicado } = await supabase
+      .from('inscripciones')
+      .select('id')
+      .eq('usuario_id', usuario_id)
+      .eq('evento_id', evento_id)
+      .maybeSingle();
+
+    if (errorDuplicado) {
+      return res.status(500).json({
+        error: 'Error al verificar inscripciones previas',
+        detalle: errorDuplicado.message
+      });
+    }
+
+    if (inscripcionExistente) {
+      return res.status(409).json({
+        error: 'El usuario ya está inscrito en este evento'
+      });
+    }
+
+    // Verificar cupo disponible
+    const { count: inscritosActuales, error: errorConteo } = await supabase
+      .from('inscripciones')
+      .select('*', { count: 'exact', head: true })
+      .eq('evento_id', evento_id);
+
+    if (errorConteo) {
+      return res.status(500).json({
+        error: 'Error al verificar el cupo del evento',
+        detalle: errorConteo.message
+      });
+    }
+
+    if (typeof evento.cupo === 'number' && inscritosActuales >= evento.cupo) {
+      return res.status(400).json({
+        error: 'El evento ya alcanzó su cupo máximo',
+        cupo: evento.cupo,
+        inscritos_actuales: inscritosActuales
+      });
+    }
+
+    //Registrar la inscripción
     const { data: inscripcion, error: errorInsert } = await supabase
       .from('inscripciones')
       .insert([{ usuario_id, evento_id, asistencia: false }])
@@ -53,7 +98,7 @@ export const crearInscripcion = async (req, res) => {
   }
 };
 
-// eliminar una inscripción
+//Cancelar / eliminar una inscripción
 export const eliminarInscripcion = async (req, res) => {
   try {
     const { id } = req.params;
@@ -122,6 +167,7 @@ export const obtenerInscritosPorEvento = async (req, res) => {
     return res.status(200).json({
       evento_id: evento.id,
       titulo: evento.titulo,
+      cupo: evento.cupo,
       total_inscritos: inscritos.length,
       inscritos
     });
