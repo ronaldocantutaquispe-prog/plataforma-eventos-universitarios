@@ -21,6 +21,20 @@ app.use('/api/eventos', eventosRoutes);
 app.use('/api/inscripciones', inscripcionesRoutes);
 app.use('/api/usuarios', usuariosRoutes);
 
+// Ruta no encontrada (404)
+app.use((req, res) => {
+  res.status(404).json({ error: 'Ruta no encontrada' });
+});
+
+// Manejador global de errores (500)
+app.use((err, req, res, next) => {
+  console.error('Error no controlado:', err);
+  res.status(500).json({
+    error: 'Error interno del servidor',
+    detalle: process.env.NODE_ENV === 'development' ? err.message : undefined
+  });
+});
+
 app.listen(PORT, () => {
   console.log(`Servidor corriendo en http://localhost:${PORT}`);
 });
