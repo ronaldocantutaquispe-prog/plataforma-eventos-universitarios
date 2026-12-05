@@ -175,3 +175,88 @@ export const obtenerInscritosPorEvento = async (req, res) => {
     return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
   }
 };
+
+//Marcar o actualizar asistencia
+export const actualizarAsistencia = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { asistencia } = req.body;
+
+    if (typeof asistencia !== 'boolean') {
+      return res.status(400).json({
+        error: 'El campo asistencia es obligatorio y debe ser booleano (true o false)'
+      });
+    }
+
+    const { data, error } = await supabase
+      .from('inscripciones')
+      .update({ asistencia })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error || !data) {
+      return res.status(404).json({
+        error: 'Inscripción no encontrada o no se pudo actualizar',
+        detalle: error?.message
+      });
+    }
+
+    return res.status(200).json({
+      mensaje: 'Asistencia actualizada correctamente',
+      inscripcion: data
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  }
+};
+
+//Listar eventos en los que está inscrito un usuario
+export const obtenerInscripcionesPorUsuario = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const { data: usuario, error: errorUsuario } = await supabase
+      .from('usuarios')
+      .select('id, nombre, correo, rol')
+      .eq('id', id)
+      .single();
+
+    if (errorUsuario || !usuario) {
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    const { data: inscripciones, error } = await supabase
+      .from('inscripciones')
+      .select(`
+        id,
+        asistencia,
+        creado_en,
+        evento:eventos (
+          id,
+          titulo,
+          descripcion,
+          fecha,
+          lugar,
+          cupo
+        )
+      `)
+      .eq('usuario_id', id)
+      .order('creado_en', { ascending: false });
+
+    if (error) {
+      return res.status(500).json({
+        error: 'Error al obtener las inscripciones del usuario',
+        detalle: error.message
+      });
+    }
+
+    return res.status(200).json({
+      usuario,
+      total_inscripciones: inscripciones.length,
+      inscripciones
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  }
+};

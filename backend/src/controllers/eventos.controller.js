@@ -113,3 +113,45 @@ export const eliminarEvento = async (req, res) => {
     return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
   }
 };
+
+//Obtener detalle de un evento con conteo de cupos
+export const obtenerEventoPorId = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const { data: evento, error } = await supabase
+      .from('eventos')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error || !evento) {
+      return res.status(404).json({ error: 'Evento no encontrado' });
+    }
+
+    const { count: inscritosActuales, error: errorConteo } = await supabase
+      .from('inscripciones')
+      .select('*', { count: 'exact', head: true })
+      .eq('evento_id', id);
+
+    if (errorConteo) {
+      return res.status(500).json({
+        error: 'Error al calcular los inscritos del evento',
+        detalle: errorConteo.message
+      });
+    }
+
+    const cuposDisponibles =
+      typeof evento.cupo === 'number'
+        ? Math.max(evento.cupo - (inscritosActuales || 0), 0)
+        : null;
+
+    return res.status(200).json({
+      ...evento,
+      inscritos_actuales: inscritosActuales || 0,
+      cupos_disponibles: cuposDisponibles
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  }
+};

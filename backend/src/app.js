@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import eventosRoutes from './routes/eventos.routes.js';
 import inscripcionesRoutes from './routes/inscripciones.routes.js';
+import usuariosRoutes from './routes/usuarios.routes.js';
 
 dotenv.config();
 
@@ -18,6 +19,7 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api/eventos', eventosRoutes);
 app.use('/api/inscripciones', inscripcionesRoutes);
+app.use('/api/usuarios', usuariosRoutes);
 
 app.listen(PORT, () => {
   console.log(`Servidor corriendo en http://localhost:${PORT}`);
