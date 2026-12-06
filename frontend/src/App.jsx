@@ -1,9 +1,10 @@
 import { AuthProvider } from './context/AuthContext'
+import AppRouter from './routes/AppRouter'
 
 function App() {
   return (
     <AuthProvider>
-      <h1>Eventos universitarios</h1>
+      <AppRouter />
     </AuthProvider>
   )
 }
