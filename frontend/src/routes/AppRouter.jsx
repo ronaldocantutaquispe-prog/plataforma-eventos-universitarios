@@ -16,27 +16,25 @@ import NotFoundPage from '../pages/NotFoundPage'
 export default function AppRouter() {
   return (
     <Routes>
+      {/* Pantallas de acceso: ocupan toda la pantalla, sin Navbar */}
+      <Route element={<PublicOnlyRoute />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/registro" element={<RegisterPage />} />
+      </Route>
+
+      {/* Resto de la aplicación, con Navbar */}
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/eventos" replace />} />
 
-        {/* Solo visitantes sin sesión */}
-        <Route element={<PublicOnlyRoute />}>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/registro" element={<RegisterPage />} />
-        </Route>
-
-        {/* Cualquier usuario con sesión */}
         <Route element={<ProtectedRoute />}>
           <Route path="/eventos" element={<EventosPage />} />
           <Route path="/eventos/:id" element={<EventoDetallePage />} />
         </Route>
 
-        {/* Solo estudiante */}
         <Route element={<ProtectedRoute roles={['estudiante']} />}>
           <Route path="/mis-inscripciones" element={<MisInscripcionesPage />} />
         </Route>
 
-        {/* Solo organizador */}
         <Route element={<ProtectedRoute roles={['organizador']} />}>
           <Route path="/eventos/nuevo" element={<EventoFormPage />} />
           <Route path="/eventos/:id/editar" element={<EventoFormPage />} />

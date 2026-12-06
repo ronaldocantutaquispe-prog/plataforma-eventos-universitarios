@@ -1,0 +1,8 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #e8eefc;
+  background: #0a1228;
+}
