@@ -7,7 +7,29 @@ const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
-  throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en backend/.env');
+    throw new Error('Faltan variables de Supabase en .env');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+// Cliente administrativo
+export const supabase = createClient(
+    supabaseUrl,
+    supabaseKey,
+    {
+        auth: {
+            autoRefreshToken: false,
+            persistSession: false
+        }
+    }
+);
+
+// Cliente independiente para autenticación
+export const crearClienteAuth = () => createClient(
+    supabaseUrl,
+    supabaseKey,
+    {
+        auth: {
+            autoRefreshToken: false,
+            persistSession: false
+        }
+    }
+);
