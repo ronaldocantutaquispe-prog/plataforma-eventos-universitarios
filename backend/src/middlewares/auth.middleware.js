@@ -41,3 +41,46 @@ export const verificarToken = async (req, res, next) => {
     });
   }
 };
+// Middleware para verificar el rol del usuario
+export const verificarRol = (...rolesPermitidos) => {
+    return async (req, res, next) => {
+        try {
+            if (!req.usuario) {
+                return res.status(401).json({
+                    error: 'Usuario no autenticado'
+                });
+            }
+
+            // Consultar el rol en la base de datos
+            const { data, error } = await supabase
+                .from('usuarios')
+                .select('rol')
+                .eq('id', req.usuario.id)
+                .single();
+
+            if (error || !data) {
+    console.error('Error consultando rol:', error);
+
+    return res.status(500).json({
+        error: 'No se pudo consultar el rol del usuario',
+        detalle: error?.message || 'Usuario no encontrado',
+        codigo: error?.code
+    });
+}
+
+            // Comprobar los permisos del usuario
+            if (!rolesPermitidos.includes(data.rol)) {
+                return res.status(403).json({
+                    error: 'No tienes permisos para realizar esta acción'
+                });
+            }
+
+            next();
+
+        } catch (err) {
+            return res.status(500).json({
+                error: 'Error al verificar los permisos'
+            });
+        }
+    };
+};
