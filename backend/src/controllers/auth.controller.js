@@ -30,8 +30,13 @@ export const registrar = async (req, res) => {
       .select(CAMPOS_USUARIO).single();
 
     if (errorPerfil) {
-      await supabase.auth.admin.deleteUser(creado.user.id);
-      return res.status(500).json({ error: 'No se pudo guardar el perfil de la cuenta.', detalle: errorPerfil.message });
+  console.error('ERROR AL GUARDAR PERFIL:', errorPerfil);
+  await supabase.auth.admin.deleteUser(creado.user.id);
+  return res.status(500).json({
+    error: 'No se pudo guardar el perfil de la cuenta.',
+    detalle: errorPerfil.message
+  });
+
     }
 
     const clienteAuth = crearClienteAuth();
