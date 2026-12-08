@@ -1,67 +1,65 @@
 import { useCallback, useEffect, useState } from 'react';
-import { obtenerMisInscripciones, cancelarInscripcion } from '../services/eventosApi';
-import { obtenerUsuario } from '../services/sesion';
-import Mensaje from '../components/Mensaje';
-import '../styles/vistas.css';
+import { Link } from 'react-router-dom';
+import { cancelarInscripcion, obtenerMisInscripciones } from '../services/eventosApi';
+import { useAuth } from '../context/AuthContext';
 
 export default function MisInscripcionesPage() {
-  const usuario = obtenerUsuario();
+  const { usuario } = useAuth();
   const [lista, setLista] = useState([]);
-  const [msg, setMsg] = useState({ tipo: '', texto: '' });
   const [cargando, setCargando] = useState(true);
+  const [mensaje, setMensaje] = useState('');
+  const [procesando, setProcesando] = useState('');
 
   const cargar = useCallback(async () => {
-    if (!usuario) {
-      setCargando(false);
-      return;
-    }
     try {
-      const datos = await obtenerMisInscripciones(usuario.id);
-      setLista(datos.inscripciones || []);
+      const data = await obtenerMisInscripciones(usuario.id);
+      setLista(data.inscripciones || []);
     } catch (e) {
-      setMsg({ tipo: 'error', texto: e.message });
+      setMensaje(e.response?.data?.error || e.message || 'No se pudieron cargar tus inscripciones.');
     } finally {
       setCargando(false);
     }
-  }, [usuario?.id]);
+  }, [usuario.id]);
 
-  useEffect(() => {
-    cargar();
-  }, [cargar]);
+  useEffect(() => { cargar(); }, [cargar]);
 
-  const handleCancelar = async (id) => {
-    setMsg({ tipo: '', texto: '' });
+  const cancelar = async (id) => {
+    setProcesando(id);
+    setMensaje('');
     try {
       await cancelarInscripcion(id);
-      setMsg({ tipo: 'ok', texto: 'Cancelaste tu inscripción.' });
+      setMensaje('Inscripción cancelada. El cupo fue liberado.');
       await cargar();
     } catch (e) {
-      setMsg({ tipo: 'error', texto: e.message });
+      setMensaje(e.response?.data?.error || e.message || 'No se pudo cancelar la inscripción.');
+    } finally {
+      setProcesando('');
     }
   };
 
   return (
-    <main className="vista">
-      <h1>Mis inscripciones</h1>
-      <Mensaje tipo={msg.tipo} texto={msg.texto} />
-      {!usuario && <Mensaje tipo="error" texto="Inicia sesión para ver tus inscripciones." />}
-      {cargando && usuario && <p className="vacio">Cargando…</p>}
-      {!cargando && usuario && lista.length === 0 && (
-        <p className="vacio">No estás inscrito en ningún evento. Busca uno en Eventos disponibles.</p>
-      )}
-
-      {lista.map((i) => (
-        <article key={i.id} className="tarjeta">
-          <h3>{i.evento?.titulo}</h3>
-          <p className="detalle">
-            {i.evento?.lugar} · {i.evento && new Date(i.evento.fecha).toLocaleString()}
-          </p>
-          <p className="cupos">{i.asistencia ? 'Asistencia registrada' : 'Asistencia pendiente'}</p>
-          <button className="boton boton-cancelar" onClick={() => handleCancelar(i.id)}>
-            Cancelar inscripción
-          </button>
-        </article>
-      ))}
+    <main className="contenedor pagina-interior">
+      <div className="encabezado-seccion"><div><span className="sobretitulo">TU ACTIVIDAD</span><h1>Mis inscripciones</h1><p>Administra los eventos a los que te has apuntado.</p></div><Link className="boton boton-secundario" to="/">Explorar eventos</Link></div>
+      {mensaje && <div className="alerta alerta-info" role="status">{mensaje}</div>}
+      {cargando && <div className="estado-vacio">Cargando tus inscripciones…</div>}
+      {!cargando && lista.length === 0 && <div className="estado-vacio"><h3>Aún no tienes inscripciones</h3><p>Encuentra una actividad que te interese y reserva tu lugar.</p><Link className="boton" to="/">Ver eventos</Link></div>}
+      <div className="eventos-grid">
+        {lista.map((item) => (
+          <article className="evento-card" key={item.id}>
+            <span className="evento-etiqueta">MI INSCRIPCIÓN</span>
+            <h3>{item.evento?.titulo || 'Evento'}</h3>
+            <p className="evento-descripcion">{item.evento?.descripcion}</p>
+            <div className="evento-datos">
+              <span><b>Fecha</b>{item.evento?.fecha ? new Date(item.evento.fecha).toLocaleString('es-BO') : 'Sin fecha'}</span>
+              <span><b>Lugar</b>{item.evento?.lugar}</span>
+            </div>
+            <div className="evento-pie">
+              <span className="evento-aforo">{item.asistencia ? 'Asistencia registrada' : 'Asistencia pendiente'}</span>
+              <button className="boton boton-cancelar" disabled={procesando === item.id} onClick={() => cancelar(item.id)}>{procesando === item.id ? 'Procesando…' : 'Cancelar inscripción'}</button>
+            </div>
+          </article>
+        ))}
+      </div>
     </main>
   );
 }

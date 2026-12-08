@@ -1,167 +1,83 @@
 import { supabase } from '../config/supabase.js';
 
-//Inscribir un usuario a un evento (con validación de duplicados y cupo)
+const traducirErrorInscripcion = (mensaje = '') => {
+  if (mensaje.includes('EVENTO_NO_EXISTE')) return { estado: 404, error: 'El evento no existe.' };
+  if (mensaje.includes('USUARIO_NO_VALIDO')) return { estado: 403, error: 'Solo los estudiantes pueden inscribirse.' };
+  if (mensaje.includes('YA_INSCRITO')) return { estado: 409, error: 'Ya estás inscrito en este evento.' };
+  if (mensaje.includes('CUPO_COMPLETO')) return { estado: 409, error: 'El evento ya alcanzó su cupo máximo.' };
+  return { estado: 400, error: 'No se pudo registrar la inscripción.', detalle: mensaje };
+};
+
 export const crearInscripcion = async (req, res) => {
+  const eventoId = req.body.evento_id;
+  if (!eventoId) return res.status(400).json({ error: 'El campo evento_id es obligatorio.' });
+
   try {
-    const { usuario_id, evento_id } = req.body;
+    // La función SQL bloquea la fila del evento y realiza la comprobación e inserción en una transacción.
+    const { data, error } = await supabase.rpc('inscribir_usuario_evento', {
+      p_usuario_id: req.usuario.id,
+      p_evento_id: eventoId
+    });
 
-    if (!usuario_id || !evento_id) {
-      return res.status(400).json({
-        error: 'Los campos usuario_id y evento_id son obligatorios'
-      });
+    if (error) {
+      const traducido = traducirErrorInscripcion(error.message);
+      return res.status(traducido.estado).json(traducido);
     }
 
-    //Verificar que el usuario exista
-    const { data: usuario, error: errorUsuario } = await supabase
-      .from('usuarios')
-      .select('id, nombre, correo, rol')
-      .eq('id', usuario_id)
-      .single();
-
-    if (errorUsuario || !usuario) {
-      return res.status(404).json({ error: 'El usuario especificado no existe' });
-    }
-
-    //Verificar que el evento exista y obtener su cupo
-    const { data: evento, error: errorEvento } = await supabase
-      .from('eventos')
-      .select('id, titulo, cupo')
-      .eq('id', evento_id)
-      .single();
-
-    if (errorEvento || !evento) {
-      return res.status(404).json({ error: 'El evento especificado no existe' });
-    }
-
-    //Evitar inscripciones duplicadas del mismo usuario
-    const { data: inscripcionExistente, error: errorDuplicado } = await supabase
-      .from('inscripciones')
-      .select('id')
-      .eq('usuario_id', usuario_id)
-      .eq('evento_id', evento_id)
-      .maybeSingle();
-
-    if (errorDuplicado) {
-      return res.status(500).json({
-        error: 'Error al verificar inscripciones previas',
-        detalle: errorDuplicado.message
-      });
-    }
-
-    if (inscripcionExistente) {
-      return res.status(409).json({
-        error: 'El usuario ya está inscrito en este evento'
-      });
-    }
-
-    // Verificar cupo disponible
-    const { count: inscritosActuales, error: errorConteo } = await supabase
-      .from('inscripciones')
-      .select('*', { count: 'exact', head: true })
-      .eq('evento_id', evento_id);
-
-    if (errorConteo) {
-      return res.status(500).json({
-        error: 'Error al verificar el cupo del evento',
-        detalle: errorConteo.message
-      });
-    }
-
-    if (typeof evento.cupo === 'number' && inscritosActuales >= evento.cupo) {
-      return res.status(400).json({
-        error: 'El evento ya alcanzó su cupo máximo',
-        cupo: evento.cupo,
-        inscritos_actuales: inscritosActuales
-      });
-    }
-
-    //Registrar la inscripción
-    const { data: inscripcion, error: errorInsert } = await supabase
-      .from('inscripciones')
-      .insert([{ usuario_id, evento_id, asistencia: false }])
-      .select()
-      .single();
-
-    if (errorInsert) {
-      return res.status(400).json({
-        error: 'No se pudo registrar la inscripción',
-        detalle: errorInsert.message
-      });
-    }
-
+    const inscripcion = Array.isArray(data) ? data[0] : data;
     return res.status(201).json({
-      mensaje: 'Inscripción registrada correctamente',
+      mensaje: 'Inscripción registrada correctamente.',
       inscripcion
     });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al registrar la inscripción.' });
   }
 };
 
-//Cancelar / eliminar una inscripción
 export const eliminarInscripcion = async (req, res) => {
   try {
-    const { id } = req.params;
-
     const { data, error } = await supabase
       .from('inscripciones')
       .delete()
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', req.params.id)
+      .eq('usuario_id', req.usuario.id)
+      .select('id, evento_id, usuario_id')
+      .maybeSingle();
 
-    if (error || !data) {
-      return res.status(404).json({
-        error: 'Inscripción no encontrada o no se pudo eliminar',
-        detalle: error?.message
-      });
-    }
+    if (error) return res.status(500).json({ error: 'No se pudo cancelar la inscripción.', detalle: error.message });
+    if (!data) return res.status(404).json({ error: 'No se encontró una inscripción tuya con ese identificador.' });
 
     return res.status(200).json({
-      mensaje: 'Inscripción cancelada correctamente',
+      mensaje: 'Inscripción cancelada. El cupo quedó disponible nuevamente.',
       inscripcion: data
     });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al cancelar la inscripción.' });
   }
 };
 
-//Listar inscritos de un evento
 export const obtenerInscritosPorEvento = async (req, res) => {
   try {
-    const { id } = req.params;
-
     const { data: evento, error: errorEvento } = await supabase
       .from('eventos')
-      .select('id, titulo, cupo')
-      .eq('id', id)
-      .single();
+      .select('id, titulo, cupo, organizador_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
 
-    if (errorEvento || !evento) {
-      return res.status(404).json({ error: 'Evento no encontrado' });
+    if (errorEvento) return res.status(500).json({ error: 'No se pudo consultar el evento.' });
+    if (!evento) return res.status(404).json({ error: 'Evento no encontrado.' });
+    if (evento.organizador_id !== req.usuario.id) {
+      return res.status(403).json({ error: 'Solo el organizador del evento puede ver sus inscritos.' });
     }
 
     const { data: inscritos, error } = await supabase
       .from('inscripciones')
-      .select(`
-        id,
-        asistencia,
-        creado_en,
-        usuario:usuarios (
-          id,
-          nombre,
-          correo,
-          rol
-        )
-      `)
-      .eq('evento_id', id)
+      .select('id, asistencia, creado_en, usuario:usuarios(id, nombre, correo, rol)')
+      .eq('evento_id', req.params.id)
       .order('creado_en', { ascending: true });
 
     if (error) {
-      return res.status(500).json({
-        error: 'Error al obtener los inscritos del evento',
-        detalle: error.message
-      });
+      return res.status(500).json({ error: 'No se pudo obtener la lista de inscritos.', detalle: error.message });
     }
 
     return res.status(200).json({
@@ -171,92 +87,67 @@ export const obtenerInscritosPorEvento = async (req, res) => {
       total_inscritos: inscritos.length,
       inscritos
     });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al obtener inscritos.' });
   }
 };
 
-//Marcar o actualizar asistencia
 export const actualizarAsistencia = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { asistencia } = req.body;
+  if (typeof req.body.asistencia !== 'boolean') {
+    return res.status(400).json({ error: 'El campo asistencia debe ser true o false.' });
+  }
 
-    if (typeof asistencia !== 'boolean') {
-      return res.status(400).json({
-        error: 'El campo asistencia es obligatorio y debe ser booleano (true o false)'
-      });
+  try {
+    const { data: inscripcion, error: errorInscripcion } = await supabase
+      .from('inscripciones')
+      .select('id, evento:eventos!inner(organizador_id)')
+      .eq('id', req.params.id)
+      .maybeSingle();
+
+    if (errorInscripcion) return res.status(500).json({ error: 'No se pudo consultar la inscripción.' });
+    if (!inscripcion) return res.status(404).json({ error: 'Inscripción no encontrada.' });
+
+    const evento = Array.isArray(inscripcion.evento) ? inscripcion.evento[0] : inscripcion.evento;
+    if (evento?.organizador_id !== req.usuario.id) {
+      return res.status(403).json({ error: 'Solo el organizador del evento puede marcar asistencia.' });
     }
 
     const { data, error } = await supabase
       .from('inscripciones')
-      .update({ asistencia })
-      .eq('id', id)
-      .select()
+      .update({ asistencia: req.body.asistencia })
+      .eq('id', req.params.id)
+      .select('id, asistencia')
       .single();
 
-    if (error || !data) {
-      return res.status(404).json({
-        error: 'Inscripción no encontrada o no se pudo actualizar',
-        detalle: error?.message
-      });
-    }
-
-    return res.status(200).json({
-      mensaje: 'Asistencia actualizada correctamente',
-      inscripcion: data
-    });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+    if (error) return res.status(400).json({ error: 'No se pudo actualizar la asistencia.', detalle: error.message });
+    return res.status(200).json({ mensaje: 'Asistencia actualizada.', inscripcion: data });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al actualizar asistencia.' });
   }
 };
 
-//Listar eventos en los que está inscrito un usuario
 export const obtenerInscripcionesPorUsuario = async (req, res) => {
+  if (req.params.id !== req.usuario.id) {
+    return res.status(403).json({ error: 'Solo puedes consultar tus propias inscripciones.' });
+  }
+
   try {
-    const { id } = req.params;
-
-    const { data: usuario, error: errorUsuario } = await supabase
-      .from('usuarios')
-      .select('id, nombre, correo, rol')
-      .eq('id', id)
-      .single();
-
-    if (errorUsuario || !usuario) {
-      return res.status(404).json({ error: 'Usuario no encontrado' });
-    }
-
-    const { data: inscripciones, error } = await supabase
+    const { data, error } = await supabase
       .from('inscripciones')
-      .select(`
-        id,
-        asistencia,
-        creado_en,
-        evento:eventos (
-          id,
-          titulo,
-          descripcion,
-          fecha,
-          lugar,
-          cupo
-        )
-      `)
-      .eq('usuario_id', id)
+      .select('id, asistencia, creado_en, evento:eventos(id, titulo, descripcion, fecha, lugar, cupo)')
+      .eq('usuario_id', req.usuario.id)
       .order('creado_en', { ascending: false });
 
     if (error) {
-      return res.status(500).json({
-        error: 'Error al obtener las inscripciones del usuario',
-        detalle: error.message
-      });
+      return res.status(500).json({ error: 'No se pudieron obtener tus inscripciones.', detalle: error.message });
     }
 
     return res.status(200).json({
-      usuario,
-      total_inscripciones: inscripciones.length,
-      inscripciones
+      usuario: req.usuario,
+      total_inscripciones: data.length,
+      inscripciones: data
     });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al obtener tus inscripciones.' });
   }
 };

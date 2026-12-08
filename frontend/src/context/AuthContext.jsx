@@ -1,66 +1,66 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import * as authService from '../services/authServices'
-import { TOKEN_KEY } from '../services/api'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import * as authService from '../services/authServices';
+import { TOKEN_KEY } from '../services/api';
 
-const AuthContext = createContext(null)
+const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [usuario, setUsuario] = useState(null)
-  const [cargando, setCargando] = useState(true)
+  const [usuario, setUsuario] = useState(null);
+  const [cargando, setCargando] = useState(true);
 
   const cerrarSesion = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY)
-    setUsuario(null)
-  }, [])
+    localStorage.removeItem(TOKEN_KEY);
+    setUsuario(null);
+  }, []);
 
-  useEffect(() => {
-    const token = localStorage.getItem(TOKEN_KEY)
-    if (!token) {
-      setCargando(false)
-      return
+  const iniciarSesion = useCallback(async (credenciales) => {
+    const data = await authService.login(credenciales);
+    if (!data.token) throw new Error('El servidor no devolvió un token de acceso.');
+    localStorage.setItem(TOKEN_KEY, data.token);
+    setUsuario(data.usuario);
+    return data.usuario;
+  }, []);
+
+  const registrarse = useCallback(async (datos) => {
+    const data = await authService.registrar(datos);
+    if (data.token) {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      setUsuario(data.usuario);
     }
-    authService
-      .obtenerPerfil()
-      .then((data) => setUsuario(data.usuario))
-      .catch(() => localStorage.removeItem(TOKEN_KEY))
-      .finally(() => setCargando(false))
-  }, [])
+    return data;
+  }, []);
 
   useEffect(() => {
-    window.addEventListener('auth:expired', cerrarSesion)
-    return () => window.removeEventListener('auth:expired', cerrarSesion)
-  }, [cerrarSesion])
+    let activo = true;
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      setCargando(false);
+      return () => { activo = false; };
+    }
+    authService.obtenerPerfil()
+      .then((data) => { if (activo) setUsuario(data.usuario); })
+      .catch(() => { localStorage.removeItem(TOKEN_KEY); if (activo) setUsuario(null); })
+      .finally(() => { if (activo) setCargando(false); });
+    return () => { activo = false; };
+  }, []);
 
-  const iniciarSesion = async (credenciales) => {
-    const { token, usuario } = await authService.login(credenciales)
-    localStorage.setItem(TOKEN_KEY, token)
-    setUsuario(usuario)
-    return usuario
-  }
+  useEffect(() => {
+    window.addEventListener('auth:expired', cerrarSesion);
+    return () => window.removeEventListener('auth:expired', cerrarSesion);
+  }, [cerrarSesion]);
 
-  const registrarse = async (datos) => {
-    const { token, usuario } = await authService.registrar(datos)
-    localStorage.setItem(TOKEN_KEY, token)
-    setUsuario(usuario)
-    return usuario
-  }
+  const rol = String(usuario?.rol || '').toLowerCase();
+  const value = useMemo(() => ({
+    usuario, cargando, estaAutenticado: Boolean(usuario),
+    esOrganizador: rol === 'organizador', esEstudiante: rol === 'estudiante',
+    iniciarSesion, registrarse, cerrarSesion
+  }), [usuario, cargando, rol, iniciarSesion, registrarse, cerrarSesion]);
 
-  const value = {
-    usuario,
-    cargando,
-    estaAutenticado: !!usuario,
-    esOrganizador: usuario?.rol === 'organizador',
-    esEstudiante: usuario?.rol === 'estudiante',
-    iniciarSesion,
-    registrarse,
-    cerrarSesion,
-  }
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth debe usarse dentro de <AuthProvider>')
-  return ctx
+  const contexto = useContext(AuthContext);
+  if (!contexto) throw new Error('useAuth debe utilizarse dentro de AuthProvider.');
+  return contexto;
 }

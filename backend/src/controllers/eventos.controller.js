@@ -1,157 +1,167 @@
 import { supabase } from '../config/supabase.js';
 
-// READ: GET /api/eventos
+const CAMPOS_EVENTO = 'id, titulo, descripcion, fecha, lugar, cupo, organizador_id, creado_en';
+const SELECT_EVENTOS = CAMPOS_EVENTO + ', inscripciones(count)';
+
+const resumirEvento = (evento) => {
+  const inscritos = evento.inscripciones?.[0]?.count || 0;
+  const { inscripciones, ...datos } = evento;
+  return {
+    ...datos,
+    inscritos_actuales: inscritos,
+    cupos_disponibles: Math.max(evento.cupo - inscritos, 0)
+  };
+};
+
+const validarDatos = (datos, parcial = false) => {
+  const salida = {};
+
+  for (const campo of ['titulo', 'descripcion', 'fecha', 'lugar']) {
+    if (datos[campo] !== undefined) {
+      if (typeof datos[campo] !== 'string' || !datos[campo].trim()) {
+        return { error: 'El campo ' + campo + ' no puede estar vacío.' };
+      }
+      salida[campo] = datos[campo].trim();
+    } else if (!parcial) {
+      return { error: 'El campo ' + campo + ' es obligatorio.' };
+    }
+  }
+
+  if (datos.fecha !== undefined && Number.isNaN(Date.parse(datos.fecha))) {
+    return { error: 'La fecha del evento no es válida.' };
+  }
+
+  if (datos.cupo !== undefined) {
+    const cupo = Number(datos.cupo);
+    if (!Number.isInteger(cupo) || cupo < 1) {
+      return { error: 'El cupo debe ser un número entero mayor que cero.' };
+    }
+    salida.cupo = cupo;
+  } else if (!parcial) {
+    return { error: 'El cupo es obligatorio.' };
+  }
+
+  return { datos: salida };
+};
+
 export const obtenerEventos = async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('eventos')
-      .select('*')
+      .select(SELECT_EVENTOS)
       .order('fecha', { ascending: true });
 
     if (error) {
-      return res.status(500).json({ error: 'Error al obtener eventos', detalle: error.message });
+      return res.status(500).json({ error: 'No se pudieron obtener los eventos.', detalle: error.message });
     }
 
-    return res.status(200).json({ eventos: data });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+    return res.status(200).json({ eventos: (data || []).map(resumirEvento) });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al obtener eventos.' });
   }
 };
 
-// CREATE: POST /api/eventos
+export const obtenerEventoPorId = async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('eventos')
+      .select(SELECT_EVENTOS)
+      .eq('id', req.params.id)
+      .maybeSingle();
+
+    if (error) {
+      return res.status(500).json({ error: 'No se pudo consultar el evento.', detalle: error.message });
+    }
+    if (!data) return res.status(404).json({ error: 'Evento no encontrado.' });
+
+    return res.status(200).json(resumirEvento(data));
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al consultar el evento.' });
+  }
+};
+
 export const crearEvento = async (req, res) => {
+  const validacion = validarDatos(req.body);
+  if (validacion.error) return res.status(400).json({ error: validacion.error });
+
   try {
-    const { titulo, descripcion, fecha, lugar, cupo } = req.body;
-
-    if (!titulo || !descripcion || !fecha || !lugar || cupo === undefined) {
-      return res.status(400).json({
-        error: 'Los campos titulo, descripcion, fecha, lugar y cupo son obligatorios'
-      });
-    }
-
-    const cupoNumero = Number(cupo);
-    if (!Number.isInteger(cupoNumero) || cupoNumero < 0) {
-      return res.status(400).json({
-        error: 'El campo cupo debe ser un número entero mayor o igual a 0'
-      });
-    }
-
     const { data, error } = await supabase
       .from('eventos')
-      .insert([{ titulo, descripcion, fecha, lugar, cupo: cupoNumero }])
-      .select()
+      .insert({ ...validacion.datos, organizador_id: req.usuario.id })
+      .select(CAMPOS_EVENTO)
       .single();
 
     if (error) {
-      return res.status(400).json({ error: 'No se pudo crear el evento', detalle: error.message });
+      return res.status(400).json({ error: 'No se pudo crear el evento.', detalle: error.message });
     }
 
-    return res.status(201).json({ mensaje: 'Evento creado correctamente', evento: data });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+    return res.status(201).json({ mensaje: 'Evento creado correctamente.', evento: data });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al crear el evento.' });
   }
 };
 
-// UPDATE: PUT /api/eventos/:id
 export const actualizarEvento = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { titulo, descripcion, fecha, lugar, cupo } = req.body;
+  const validacion = validarDatos(req.body, true);
+  if (validacion.error) return res.status(400).json({ error: validacion.error });
+  if (Object.keys(validacion.datos).length === 0) {
+    return res.status(400).json({ error: 'Envía al menos un campo para actualizar.' });
+  }
 
-    const camposActualizar = {};
-    if (titulo !== undefined) camposActualizar.titulo = titulo;
-    if (descripcion !== undefined) camposActualizar.descripcion = descripcion;
-    if (fecha !== undefined) camposActualizar.fecha = fecha;
-    if (lugar !== undefined) camposActualizar.lugar = lugar;
-    if (cupo !== undefined) {
-      const cupoNumero = Number(cupo);
-      if (!Number.isInteger(cupoNumero) || cupoNumero < 0) {
-        return res.status(400).json({ error: 'El campo cupo debe ser un entero >= 0' });
-      }
-      camposActualizar.cupo = cupoNumero;
+  try {
+    const { data: actual, error: errorActual } = await supabase
+      .from('eventos')
+      .select('id, organizador_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+
+    if (errorActual) return res.status(500).json({ error: 'No se pudo consultar el evento.' });
+    if (!actual) return res.status(404).json({ error: 'Evento no encontrado.' });
+    if (actual.organizador_id !== req.usuario.id) {
+      return res.status(403).json({ error: 'Solo puedes modificar los eventos que has creado.' });
     }
 
-    if (Object.keys(camposActualizar).length === 0) {
-      return res.status(400).json({ error: 'Debes enviar al menos un campo para actualizar' });
+    if (validacion.datos.cupo !== undefined) {
+      const { count, error } = await supabase
+        .from('inscripciones')
+        .select('id', { count: 'exact', head: true })
+        .eq('evento_id', req.params.id);
+      if (error) return res.status(500).json({ error: 'No se pudo comprobar el cupo actual.' });
+      if (validacion.datos.cupo < (count || 0)) {
+        return res.status(409).json({ error: 'El nuevo cupo no puede ser menor al número de estudiantes inscritos.' });
+      }
     }
 
     const { data, error } = await supabase
       .from('eventos')
-      .update(camposActualizar)
-      .eq('id', id)
-      .select()
+      .update(validacion.datos)
+      .eq('id', req.params.id)
+      .eq('organizador_id', req.usuario.id)
+      .select(CAMPOS_EVENTO)
       .single();
 
-    if (error) {
-      return res.status(404).json({ error: 'Evento no encontrado o error al actualizar', detalle: error.message });
-    }
-
-    return res.status(200).json({ mensaje: 'Evento actualizado', evento: data });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+    if (error) return res.status(400).json({ error: 'No se pudo actualizar el evento.', detalle: error.message });
+    return res.status(200).json({ mensaje: 'Evento actualizado correctamente.', evento: data });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al actualizar el evento.' });
   }
 };
 
-// DELETE: DELETE /api/eventos/:id
 export const eliminarEvento = async (req, res) => {
   try {
-    const { id } = req.params;
-
     const { data, error } = await supabase
       .from('eventos')
       .delete()
-      .eq('id', id)
-      .select()
-      .single();
+      .eq('id', req.params.id)
+      .eq('organizador_id', req.usuario.id)
+      .select('id, titulo')
+      .maybeSingle();
 
-    if (error) {
-      return res.status(404).json({ error: 'Evento no encontrado o no se pudo eliminar', detalle: error.message });
-    }
+    if (error) return res.status(500).json({ error: 'No se pudo eliminar el evento.', detalle: error.message });
+    if (!data) return res.status(404).json({ error: 'Evento no encontrado o no pertenece a tu cuenta.' });
 
-    return res.status(200).json({ mensaje: 'Evento eliminado correctamente', evento: data });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
-  }
-};
-
-//Obtener detalle de un evento con conteo de cupos
-export const obtenerEventoPorId = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const { data: evento, error } = await supabase
-      .from('eventos')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (error || !evento) {
-      return res.status(404).json({ error: 'Evento no encontrado' });
-    }
-
-    const { count: inscritosActuales, error: errorConteo } = await supabase
-      .from('inscripciones')
-      .select('*', { count: 'exact', head: true })
-      .eq('evento_id', id);
-
-    if (errorConteo) {
-      return res.status(500).json({
-        error: 'Error al calcular los inscritos del evento',
-        detalle: errorConteo.message
-      });
-    }
-
-    const cuposDisponibles =
-      typeof evento.cupo === 'number'
-        ? Math.max(evento.cupo - (inscritosActuales || 0), 0)
-        : null;
-
-    return res.status(200).json({
-      ...evento,
-      inscritos_actuales: inscritosActuales || 0,
-      cupos_disponibles: cuposDisponibles
-    });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error interno del servidor', detalle: err.message });
+    return res.status(200).json({ mensaje: 'Evento eliminado correctamente.', evento: data });
+  } catch (error) {
+    return res.status(500).json({ error: 'Error interno al eliminar el evento.' });
   }
 };
