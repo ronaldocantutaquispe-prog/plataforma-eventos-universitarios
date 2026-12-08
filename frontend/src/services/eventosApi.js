@@ -1,43 +1,12 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+import api from './api';
 
-async function request(ruta, opciones = {}) {
-  const token = localStorage.getItem('token');
-  let res;
-  try {
-    res = await fetch(`${API_URL}${ruta}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      ...opciones,
-    });
-  } catch {
-    throw new Error('No se pudo conectar con el servidor. Revisa que el backend esté encendido.');
-  }
-  const datos = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(datos.error || 'Ocurrió un error en el servidor');
-  return datos;
-}
-
-export const obtenerEventos = () => request('/eventos');
-
-export const inscribirse = (usuario_id, evento_id) =>
-  request('/inscripciones', {
-    method: 'POST',
-    body: JSON.stringify({ usuario_id, evento_id }),
-  });
-
-export const cancelarInscripcion = (inscripcionId) =>
-  request(`/inscripciones/${inscripcionId}`, { method: 'DELETE' });
-
-export const obtenerMisInscripciones = (usuario_id) =>
-  request(`/usuarios/${usuario_id}/inscripciones`);
-
-export const obtenerInscritos = (evento_id) =>
-  request(`/eventos/${evento_id}/inscritos`);
-
-export const marcarAsistencia = (inscripcionId, asistencia) =>
-  request(`/inscripciones/${inscripcionId}/asistencia`, {
-    method: 'PATCH',
-    body: JSON.stringify({ asistencia }),
-  });
+export const obtenerEventos = () => api.get('/eventos').then((r) => r.data);
+export const obtenerEvento = (id) => api.get('/eventos/' + id).then((r) => r.data);
+export const crearEvento = (datos) => api.post('/eventos', datos).then((r) => r.data);
+export const actualizarEvento = (id, datos) => api.put('/eventos/' + id, datos).then((r) => r.data);
+export const eliminarEvento = (id) => api.delete('/eventos/' + id).then((r) => r.data);
+export const inscribirse = (evento_id) => api.post('/inscripciones', { evento_id }).then((r) => r.data);
+export const cancelarInscripcion = (id) => api.delete('/inscripciones/' + id).then((r) => r.data);
+export const obtenerMisInscripciones = (id) => api.get('/usuarios/' + id + '/inscripciones').then((r) => r.data);
+export const obtenerInscritos = (id) => api.get('/eventos/' + id + '/inscritos').then((r) => r.data);
+export const marcarAsistencia = (id, asistencia) => api.patch('/inscripciones/' + id + '/asistencia', { asistencia }).then((r) => r.data);

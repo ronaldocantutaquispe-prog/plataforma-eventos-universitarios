@@ -1,12 +1,15 @@
 {
   "name": "plataforma-eventos-backend",
   "version": "0.1.0",
-  "description": "Backend A - API de eventos e inscripciones universitarias con Supabase",
+  "private": true,
+  "description": "API REST de eventos universitarios con Express, JWT de Supabase y PostgreSQL",
   "main": "src/app.js",
   "type": "module",
+  "engines": { "node": ">=22" },
   "scripts": {
     "start": "node src/app.js",
-    "dev": "node --watch src/app.js"
+    "dev": "node --watch src/app.js",
+    "check": "node --check src/app.js && node --check src/controllers/auth.controller.js && node --check src/controllers/eventos.controller.js && node --check src/controllers/inscripciones.controller.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
