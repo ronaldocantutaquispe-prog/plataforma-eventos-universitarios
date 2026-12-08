@@ -41,7 +41,7 @@ create table if not exists inscripciones (
   constraint inscripciones_usuario_evento_unico unique (usuario_id, evento_id)
 );
 
--- Si los datos antiguos contienen duplicados, el índice detendrá la migración para revisarlos.
+-- Si la base antigua contiene duplicados, el índice indicará qué registros revisar.
 create unique index if not exists idx_inscripciones_usuario_evento_unico on inscripciones(usuario_id, evento_id);
 create index if not exists idx_inscripciones_evento on inscripciones(evento_id);
 create index if not exists idx_inscripciones_usuario on inscripciones(usuario_id);
@@ -96,4 +96,10 @@ exception when unique_violation then
   raise exception using message = 'YA_INSCRITO', errcode = 'P0001';
 end;
 $$;
+
+-- Las funciones nuevas reciben EXECUTE para PUBLIC por defecto en PostgreSQL.
+-- Se restringe esta función a la credencial privada utilizada por el backend.
+revoke all on function inscribir_usuario_evento(uuid, uuid) from public;
+revoke all on function inscribir_usuario_evento(uuid, uuid) from anon;
+revoke all on function inscribir_usuario_evento(uuid, uuid) from authenticated;
 grant execute on function inscribir_usuario_evento(uuid, uuid) to service_role;
